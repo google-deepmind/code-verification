@@ -1,8 +1,12 @@
 # How to contribute
 
-We'd love to accept your patches and contributions to this project.
+## Generally open issues, not PRs
+If you notice a problem or would like a change, please open issues rather than
+PRs. At this time, PRs are limited to project collaborators. If you have a
+proposed fix, you may share it with us but we may implement our own fix
+ourselves.
 
-## Before you begin
+## For Collaborators, Before you begin
 
 ### Sign our Contributor License Agreement
 
@@ -25,9 +29,9 @@ This project follows
 
 ## Contribution process
 
-### Code reviews
+### Code reviews for project collaborators
 
-All submissions, including submissions by project members, require review. We
+All submissions, including submissions by collaborators, require review. We
 use GitHub pull requests for this purpose. Consult
 [GitHub Help](https://help.github.com/articles/about-pull-requests/) for more
 information on using pull requests.
